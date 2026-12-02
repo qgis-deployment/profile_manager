@@ -3,14 +3,14 @@
 # standard lib
 from configparser import NoSectionError, RawConfigParser
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 # PyQGIS
 import pyplugin_installer
 from pyplugin_installer.installer_data import repositories
 from qgis.core import Qgis, QgsApplication, QgsSettings, QgsUserProfileManager
 from qgis.PyQt.QtCore import QCoreApplication
-from qgis.utils import iface
+from qgis.utils import findPlugins, iface, plugin_paths
 
 # plugin
 from profile_manager.constants import (
@@ -146,7 +146,22 @@ def get_installed_plugin_list(
     if only_activated:
         return [key for key, value in plugins_in_profile.items() if value == "true"]
     else:
-        return plugins_in_profile.keys()
+        return list(plugins_in_profile)
+
+
+def get_core_plugin_names() -> Set[str]:
+    """Get names of the core plugins, shipped with QGIS in its system plugins folder.
+
+    The system plugins folder is the last item of qgis.utils.plugin_paths (custom
+    paths, then the user profile path, then the system path): it does not depend on
+    the current profile.
+
+    Returns:
+        Set[str]: core plugin slug names
+    """
+    if not plugin_paths:
+        return set()
+    return {plugin_name for plugin_name, _ in findPlugins(plugin_paths[-1])}
 
 
 def get_installed_plugin_metadata(
@@ -323,6 +338,16 @@ def get_profile_plugin_list_information(
     plugin_list: List[str] = get_installed_plugin_list(
         profile_name=profile_name, only_activated=only_activated
     )
+
+    # Skip core plugins, shipped with QGIS
+    core_plugins = get_core_plugin_names()
+    if skipped_plugins := sorted(set(plugin_list) & core_plugins):
+        logger.log(
+            message=f"Core plugins skipped from profile {profile_name}: "
+            f"{', '.join(skipped_plugins)}",
+            log_level=Qgis.MessageLevel.Info,
+        )
+    plugin_list = [name for name in plugin_list if name not in core_plugins]
 
     # Get information about installed plugin
     profile_plugin_list: List[QdtPluginInformation] = []
